@@ -1,0 +1,13 @@
+{
+  "name": "ujanbhati",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GNOME top bar network speed with daily, weekly and monthly usage",
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'tests/unit/*.test.js'",
+    "test:smoke": "node tests/smoke/run.js",
+    "pack": "mkdir -p dist && gnome-extensions pack extension --extra-source=lib --out-dir=dist --force",
+    "install-extension": "npm run pack && gnome-extensions install --force dist/ujanbhati@hijal.shell-extension.zip"
+  }
+}

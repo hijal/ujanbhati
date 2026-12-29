@@ -1,0 +1,71 @@
+/* Stops the top bar from shifting as the numbers change. */
+.ujanbhati-speed {
+    min-width: 4.8em;
+    font-feature-settings: "tnum";
+}
+
+.ujanbhati-pair {
+    spacing: 5px;
+}
+
+.ujanbhati-menu {
+    spacing: 10px;
+    padding: 10px 18px;
+}
+
+.ujanbhati-usage {
+    spacing: 10px;
+}
+
+.ujanbhati-cell {
+    padding: 4px 0;
+}
+
+.ujanbhati-heading {
+    spacing: 6px;
+    font-size: 0.9em;
+}
+
+.ujanbhati-number {
+    padding-left: 24px;
+    font-feature-settings: "tnum";
+}
+
+.ujanbhati-total {
+    font-weight: bold;
+}
+
+.ujanbhati-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+}
+
+.ujanbhati-download {
+    background-color: #338ced;
+}
+
+.ujanbhati-upload {
+    background-color: #e76624;
+}
+
+.ujanbhati-day {
+    spacing: 4px;
+    padding: 4px 0;
+    border-radius: 6px;
+}
+
+.ujanbhati-day:hover {
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.ujanbhati-bar {
+    width: 18px;
+    border-radius: 2px;
+}
+
+.ujanbhati-day-label,
+.ujanbhati-caption,
+.ujanbhati-note {
+    font-size: 0.9em;
+}

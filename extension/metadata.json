@@ -1,0 +1,8 @@
+{
+  "uuid": "ujanbhati@hijal",
+  "name": "Ujanbhati",
+  "description": "Live upload and download speed in the top bar, with daily, weekly and monthly usage from vnStat.",
+  "shell-version": ["50"],
+  "url": "https://github.com/hijal/ujanbhati",
+  "settings-schema": "org.gnome.shell.extensions.ujanbhati"
+}
