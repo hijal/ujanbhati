@@ -1,0 +1,57 @@
+.ujanbhati-speed {
+    min-width: 5.8em;
+    font-feature-settings: "tnum";
+}
+
+.ujanbhati-menu {
+    spacing: 10px;
+    padding: 10px 18px;
+}
+
+.ujanbhati-usage {
+    spacing: 10px;
+}
+
+.ujanbhati-cell {
+    spacing: 6px;
+    padding: 4px 0 4px 24px;
+    font-feature-settings: "tnum";
+}
+
+.ujanbhati-total {
+    font-weight: bold;
+}
+
+.ujanbhati-small {
+    font-size: 0.9em;
+}
+
+.ujanbhati-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+}
+
+.ujanbhati-download {
+    background-color: #338ced;
+}
+
+.ujanbhati-upload {
+    background-color: #e76624;
+}
+
+.ujanbhati-day {
+    height: 104px;
+    spacing: 2px;
+    padding: 4px 0;
+    border-radius: 6px;
+}
+
+.ujanbhati-day:hover {
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.ujanbhati-bar {
+    width: 18px;
+    border-radius: 2px;
+}

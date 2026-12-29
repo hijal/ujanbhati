@@ -1,0 +1,6 @@
+{
+  "uuid": "probe@ujanbhati.test",
+  "name": "Ujanbhati test probe",
+  "description": "Test only, do not install. Turns on unsafe mode so the tests can run code in GNOME Shell.",
+  "shell-version": ["50"]
+}

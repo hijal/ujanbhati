@@ -41,10 +41,6 @@ The network interface, first day of the week and update interval can be changed 
 ## Development
 
 ```bash
-npm test            # logic, runs in Node
-npm run test:smoke  # the real extension in a private, headless GNOME Shell
+npm test
+npm run test:smoke
 ```
-
-The logic in `extension/lib` is kept free of GNOME imports so that Node can test it. Only `system.js` and `usageView.js` need GNOME.
-
-To save screenshots during the smoke test, set `UJANBHATI_SCREENSHOT_DIR` to a folder.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.ujanbhati" path="/org/gnome/shell/extensions/ujanbhati/">
+    <key name="interface" type="s">
+      <default>""</default>
+      <summary>Network interface</summary>
+      <description>Interface to show. Empty means the one that carries the default route.</description>
+    </key>
+    <key name="week-start" type="i">
+      <range min="0" max="6"/>
+      <default>6</default>
+      <summary>First day of the week</summary>
+      <description>0 is Sunday, 6 is Saturday.</description>
+    </key>
+    <key name="refresh-interval" type="i">
+      <range min="1" max="10"/>
+      <default>1</default>
+      <summary>Seconds between speed updates</summary>
+    </key>
+  </schema>
+</schemalist>
