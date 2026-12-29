@@ -17,4 +17,5 @@ test('has no speed for the first sample or a new interface', () => {
     assert.equal(speedBetween(undefined, first), null);
     assert.equal(speedBetween(first, null), null);
     assert.equal(speedBetween(first, {iface: 'wlp3s0', rx: 9000, tx: 9000, timeUs: 1e6}), null);
+    assert.equal(speedBetween(first, {iface: 'enp5s0', rx: 2000, tx: 600, timeUs: 0}), null);
 });

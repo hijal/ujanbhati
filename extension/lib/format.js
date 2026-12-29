@@ -7,7 +7,7 @@ export function formatBytes(bytes) {
         value /= 1000;
         unit++;
     }
-    return `${value.toFixed(value < 100 ? 1 : 0)} ${UNITS[unit]}`;
+    return `${value.toFixed(Math.round(value * 10) < 1000 ? 1 : 0)} ${UNITS[unit]}`;
 }
 
 export function formatSpeed(bytesPerSecond) {

@@ -32,7 +32,9 @@ test('explains known vnStat errors', () => {
     assert.match(errorFromOutput(readFixture('error-no-database.txt')).message, /not running/);
     assert.match(errorFromOutput(readFixture('error-no-directory.txt')).message, /not running/);
     assert.match(errorFromOutput(readFixture('error-unknown-interface.txt')).message, /no data/);
+    assert.match(errorFromOutput('Error: Failed to open database: Permission denied').message, /permission denied/);
     assert.ok(!(errorFromOutput('something else') instanceof UsageError));
+    assert.throws(() => parseVnstat('{"interfaces":[]}'), UsageError);
 });
 
 test('starts the week on the chosen day', () => {

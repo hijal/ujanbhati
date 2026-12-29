@@ -16,9 +16,13 @@ import {UsageError, summarize} from './lib/usage.js';
 import {UsageView} from './lib/usageView.js';
 
 function logUnlessCancelled(error) {
-    if (!(error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))) {
+    if (!isCancelled(error)) {
         console.error('Ujanbhati:', error);
     }
+}
+
+function isCancelled(error) {
+    return error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED);
 }
 
 const Indicator = GObject.registerClass(
@@ -28,6 +32,9 @@ class UjanbhatiIndicator extends PanelMenu.Button {
 
         this._settings = extension.getSettings();
         this._cancellable = new Gio.Cancellable();
+        this._ifaceRequest = 0;
+        this._usageRequest = 0;
+        this._updatingSpeed = false;
 
         const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
         this._downLabel = this._addSpeedLabel(box);
@@ -47,7 +54,7 @@ class UjanbhatiIndicator extends PanelMenu.Button {
         }, this);
 
         this._showSpeed(null);
-        this._updateInterface();
+        this._ifaceReady = this._updateInterface();
         this._startTimer();
     }
 
@@ -93,20 +100,39 @@ class UjanbhatiIndicator extends PanelMenu.Button {
     }
 
     async _updateInterface() {
+        const request = ++this._ifaceRequest;
+        const manual = this._settings.get_string('interface');
+        if (manual) {
+            this._iface = manual;
+            this._updateSpeed();
+            return;
+        }
+
         try {
-            this._iface = this._settings.get_string('interface') || await detectInterface(this._cancellable);
+            const iface = await detectInterface(this._cancellable);
+            if (request === this._ifaceRequest) {
+                this._iface = iface;
+                this._updateSpeed();
+            }
         } catch (error) {
             logUnlessCancelled(error);
         }
     }
 
     async _updateSpeed() {
+        if (this._updatingSpeed) {
+            return;
+        }
+
+        this._updatingSpeed = true;
         try {
             const sample = this._iface ? await readCounters(this._iface, this._cancellable) : null;
             this._showSpeed(speedBetween(this._sample, sample));
             this._sample = sample;
         } catch (error) {
             logUnlessCancelled(error);
+        } finally {
+            this._updatingSpeed = false;
         }
     }
 
@@ -116,24 +142,42 @@ class UjanbhatiIndicator extends PanelMenu.Button {
     }
 
     async _updateUsage() {
-        if (!this._iface) {
+        const request = ++this._usageRequest;
+        if (this._iface === undefined) {
+            await this._ifaceReady;
+            if (this._cancellable.is_cancelled() || request !== this._usageRequest) {
+                return;
+            }
+        }
+
+        const iface = this._iface;
+        if (!iface) {
             this._showNote('No network connection.');
             return;
         }
 
         try {
-            const usage = await readUsage(this._iface, this._cancellable);
+            const usage = await readUsage(iface, this._cancellable);
+            if (request !== this._usageRequest) {
+                return;
+            }
+
             const summary = summarize(usage, new Date(), this._settings.get_int('week-start'));
             this._usageView.update(summary);
             this._usageView.show();
             this._note.text = summary.stale
                 ? `vnStat has not updated since ${summary.updated.toLocaleString()}.\nStart it with:\nsudo systemctl enable --now vnstat`
-                : `${this._iface}, updated ${summary.updated.toLocaleTimeString(undefined, {timeStyle: 'short'})}`;
+                : `${iface}, updated ${summary.updated.toLocaleTimeString(undefined, {timeStyle: 'short'})}`;
         } catch (error) {
             if (error instanceof UsageError) {
-                this._showNote(error.message);
-            } else {
-                logUnlessCancelled(error);
+                if (request === this._usageRequest) {
+                    this._showNote(error.message);
+                }
+            } else if (!isCancelled(error)) {
+                console.error('Ujanbhati:', error);
+                if (request === this._usageRequest) {
+                    this._showNote('Could not read data usage from vnStat.');
+                }
             }
         }
     }

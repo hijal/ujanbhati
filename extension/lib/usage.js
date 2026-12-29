@@ -3,6 +3,9 @@ const STALE_AFTER_MS = 15 * 60 * 1000;
 export class UsageError extends Error {}
 
 export function errorFromOutput(output) {
+    if (/permission denied/i.test(output)) {
+        return new UsageError('Could not read the vnStat database (permission denied).');
+    }
     if (/open database/i.test(output)) {
         return new UsageError('vnStat is not running. Start it with:\nsudo systemctl enable --now vnstat');
     }
@@ -13,7 +16,12 @@ export function errorFromOutput(output) {
 }
 
 export function parseVnstat(text) {
-    const [{updated, traffic}] = JSON.parse(text).interfaces;
+    const entry = JSON.parse(text).interfaces?.[0];
+    if (!entry) {
+        throw new UsageError('vnStat has no data for this connection yet.\nCheck again in a few minutes.');
+    }
+
+    const {updated, traffic} = entry;
     return {
         updated: new Date(updated.timestamp * 1000),
         days: traffic.day.map(({date, rx, tx}) => ({

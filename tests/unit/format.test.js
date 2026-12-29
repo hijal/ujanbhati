@@ -11,6 +11,8 @@ test('formats bytes', () => {
 });
 
 test('never shows 1000 of a unit', () => {
+    assert.equal(formatBytes(99_940), '99.9 KB');
+    assert.equal(formatBytes(99_960), '100 KB');
     assert.equal(formatBytes(999_400), '999 KB');
     assert.equal(formatBytes(999_600), '1.0 MB');
 });
