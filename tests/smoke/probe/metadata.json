@@ -1,0 +1,6 @@
+{
+  "uuid": "probe@ujanbhati.test",
+  "name": "Ujanbhati test probe",
+  "description": "Lets the smoke test run code inside its own private GNOME Shell.",
+  "shell-version": ["50"]
+}
