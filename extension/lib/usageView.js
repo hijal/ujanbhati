@@ -77,6 +77,7 @@ class UjanbhatiUsageView extends St.BoxLayout {
         }
 
         const busiest = Math.max(1, ...summary.lastDays.map(({rx, tx}) => rx + tx));
+        this._hoveredColumn = null;
         this._graph.destroy_all_children();
         for (const day of summary.lastDays) {
             this._graph.add_child(this._buildDay(day, busiest));
@@ -94,12 +95,36 @@ class UjanbhatiUsageView extends St.BoxLayout {
             accessible_name: describeDay(day),
         });
         column.connect('notify::hover', () => {
-            this._caption.text = column.hover ? describeDay(day) : 'Last 7 days';
+            if (column.hover) {
+                this._hoveredColumn = column;
+                this._caption.text = describeDay(day);
+            } else if (this._hoveredColumn === column) {
+                this._hoveredColumn = null;
+                this._caption.text = 'Last 7 days';
+            }
         });
 
-        column.add_child(new St.Widget({y_expand: true}));
-        column.add_child(this._buildBar('ujanbhati-upload', day.tx / busiest));
-        column.add_child(this._buildBar('ujanbhati-download', day.rx / busiest));
+        const total = day.rx + day.tx;
+        const totalHeight = total > 0 ? Math.max(1, Math.round((total / busiest) * BAR_HEIGHT)) : 0;
+        let uploadHeight = day.tx > 0 ? Math.max(1, Math.round((day.tx / busiest) * BAR_HEIGHT)) : 0;
+        const downloadHeight = day.rx > 0 ? Math.max(1, totalHeight - uploadHeight) : 0;
+        if (day.tx > 0 && day.rx > 0 && uploadHeight + downloadHeight > BAR_HEIGHT) {
+            uploadHeight = BAR_HEIGHT - downloadHeight;
+        }
+
+        const bars = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ujanbhati-bars',
+        });
+        bars.add_child(new St.Widget({y_expand: true}));
+        if (uploadHeight > 0) {
+            bars.add_child(this._buildBar('ujanbhati-upload', uploadHeight));
+        }
+        if (downloadHeight > 0) {
+            bars.add_child(this._buildBar('ujanbhati-download', downloadHeight));
+        }
+
+        column.add_child(bars);
         column.add_child(new St.Label({
             text: day.date.toLocaleDateString(undefined, {weekday: 'short'}),
             style_class: 'ujanbhati-small',
@@ -108,10 +133,10 @@ class UjanbhatiUsageView extends St.BoxLayout {
         return column;
     }
 
-    _buildBar(colorClass, share) {
+    _buildBar(colorClass, height) {
         return new St.Widget({
             style_class: `ujanbhati-bar ${colorClass}`,
-            style: `height: ${Math.ceil(share * BAR_HEIGHT)}px;`,
+            style: `height: ${height}px;`,
             x_align: Clutter.ActorAlign.CENTER,
         });
     }

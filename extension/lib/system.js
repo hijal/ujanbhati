@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {chooseInterface} from './interfaces.js';
+import {chooseInterface, isVirtual} from './interfaces.js';
 import {UsageError, errorFromOutput, parseVnstat} from './usage.js';
 
 const NET_DIR = '/sys/class/net';
@@ -10,6 +10,7 @@ const DAYS_TO_READ = '40';
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
 Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
+Gio._promisify(Gio.FileEnumerator.prototype, 'close_async');
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
 
 async function readText(path, cancellable) {
@@ -20,15 +21,28 @@ async function readText(path, cancellable) {
 export async function listInterfaces(cancellable = null) {
     const files = await Gio.File.new_for_path(NET_DIR).enumerate_children_async(
         'standard::name,standard::is-symlink', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, GLib.PRIORITY_DEFAULT, cancellable);
-    const infos = await files.next_files_async(1000, GLib.PRIORITY_DEFAULT, cancellable);
-    return infos.filter(info => info.get_is_symlink()).map(info => info.get_name()).sort();
+    try {
+        const infos = await files.next_files_async(1000, GLib.PRIORITY_DEFAULT, cancellable);
+        return infos.filter(info => info.get_is_symlink()).map(info => info.get_name()).sort();
+    } finally {
+        await files.close_async(GLib.PRIORITY_DEFAULT, null);
+    }
 }
 
 export async function detectInterface(cancellable) {
     const up = [];
     for (const name of await listInterfaces(cancellable)) {
-        if (await readText(`${NET_DIR}/${name}/operstate`, cancellable) === 'up') {
-            up.push(name);
+        if (isVirtual(name)) {
+            continue;
+        }
+        try {
+            if (await readText(`${NET_DIR}/${name}/operstate`, cancellable) === 'up') {
+                up.push(name);
+            }
+        } catch (error) {
+            if (!(error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))) {
+                throw error;
+            }
         }
     }
     return chooseInterface(await readText('/proc/net/route', cancellable), up);
@@ -40,7 +54,7 @@ export async function readCounters(iface, cancellable) {
         const tx = await readText(`${NET_DIR}/${iface}/statistics/tx_bytes`, cancellable);
         return {iface, rx: Number(rx), tx: Number(tx), timeUs: GLib.get_monotonic_time()};
     } catch (error) {
-        if (error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) {
+        if (error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) {
             return null;
         }
         throw error;
