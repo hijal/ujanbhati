@@ -1,25 +1,15 @@
-const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+const UNITS = ['KB', 'MB', 'GB', 'TB'];
 
-// 1 GB = 1000 MB, as internet providers count it.
-function format(bytes, smallestUnit) {
-    let unit = smallestUnit;
-    let value = Math.max(0, bytes) / 1000 ** unit;
-
-    // 999.5 would be shown as 1000.
-    while (value >= 999.5 && unit < UNITS.length - 1) {
+export function formatBytes(bytes) {
+    let value = bytes / 1000;
+    let unit = 0;
+    while (Math.round(value) >= 1000 && unit < UNITS.length - 1) {
         value /= 1000;
         unit++;
     }
-
-    const decimals = unit === 0 || value >= 99.95 ? 0 : 1;
-    return `${value.toFixed(decimals)} ${UNITS[unit]}`;
+    return `${value.toFixed(value < 100 ? 1 : 0)} ${UNITS[unit]}`;
 }
 
-export function formatBytes(bytes) {
-    return format(bytes, 0);
-}
-
-// Starts at KB/s so the unit does not keep changing when idle.
 export function formatSpeed(bytesPerSecond) {
-    return `${format(bytesPerSecond, 1)}/s`;
+    return `${formatBytes(bytesPerSecond)}/s`;
 }

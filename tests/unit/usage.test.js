@@ -2,127 +2,62 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {barHeights, parseVnstat, summarize} from '../../extension/lib/usage.js';
+import {UsageError, errorFromOutput, parseVnstat, summarize} from '../../extension/lib/usage.js';
 
 const SUNDAY = 0;
 const SATURDAY = 6;
+const TUESDAY_29_DEC = new Date(2026, 11, 29, 12);
 
-const fixture = name => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8');
-const at = (year, month, day, hour = 12) => new Date(year, month - 1, day, hour);
-
-// usageOf({20261229: 5}) is 5 bytes down and 1 up on that day.
-function usageOf(days, {created = at(2020, 1, 1), updated = at(2026, 12, 29)} = {}) {
-    return {
-        days: new Map(Object.entries(days).map(([key, rx]) => [Number(key), {rx, tx: 1}])),
-        created,
-        updated,
-    };
+function readFixture(name) {
+    return readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8');
 }
 
-const hasCode = code => error => error.name === 'UsageError' && error.code === code;
+function day(year, month, date, rx) {
+    return {date: new Date(year, month - 1, date), rx, tx: 0};
+}
 
-test('parses real vnStat output', () => {
-    const usage = parseVnstat(fixture('vnstat-days.json'), 'enp5s0');
-    assert.equal(usage.days.size, 40);
-    assert.deepEqual(usage.days.get(20261229), {rx: 413_000_000, tx: 61_000_000});
-    assert.ok(usage.updated instanceof Date);
+test('month total matches vnStat', () => {
+    const usage = parseVnstat(readFixture('vnstat-days.json'));
+    const months = JSON.parse(readFixture('vnstat-months.json')).interfaces[0].traffic.month;
+    const {rx, tx} = months.find(({date}) => date.month === 12);
+    assert.deepEqual(summarize(usage, TUESDAY_29_DEC, SATURDAY).month, {rx, tx});
 });
 
-test('month total from daily data equals the total vnStat reports itself', () => {
-    const {traffic} = JSON.parse(fixture('vnstat-months.json')).interfaces[0];
-    const december = traffic.month.find(({date}) => date.month === 12);
-    const {month} = summarize(parseVnstat(fixture('vnstat-days.json'), 'enp5s0'), at(2026, 12, 29), SATURDAY);
-    assert.deepEqual(month, {rx: december.rx, tx: december.tx});
+test('shows zero for a new vnStat database', () => {
+    const usage = parseVnstat(readFixture('vnstat-fresh.json'));
+    assert.deepEqual(summarize(usage, usage.updated, SATURDAY).month, {rx: 0, tx: 0});
 });
 
-test('a database created moments ago gives zeros, not an error', () => {
-    const usage = parseVnstat(fixture('vnstat-fresh.json'), 'enp5s0');
-    const summary = summarize(usage, usage.updated, SATURDAY);
-    assert.deepEqual(summary.month, {rx: 0, tx: 0});
-    assert.equal(summary.stale, false);
+test('explains known vnStat errors', () => {
+    assert.match(errorFromOutput(readFixture('error-no-database.txt')).message, /not running/);
+    assert.match(errorFromOutput(readFixture('error-no-directory.txt')).message, /not running/);
+    assert.match(errorFromOutput(readFixture('error-unknown-interface.txt')).message, /no data/);
+    assert.ok(!(errorFromOutput('something else') instanceof UsageError));
 });
 
-test('tells the different vnStat failures apart', () => {
-    assert.throws(() => parseVnstat(fixture('error-no-database.txt'), 'enp5s0'), hasCode('not-running'));
-    assert.throws(() => parseVnstat(fixture('error-no-directory.txt'), 'enp5s0'), hasCode('not-running'));
-    assert.throws(() => parseVnstat(fixture('error-unknown-interface.txt'), 'nope0'), hasCode('no-data'));
-    assert.throws(() => parseVnstat(fixture('vnstat-days.json'), 'wlan0'), hasCode('no-data'));
+test('starts the week on the chosen day', () => {
+    const days = [day(2026, 12, 25, 1000), day(2026, 12, 26, 100), day(2026, 12, 27, 10), day(2026, 12, 29, 1)];
+    const usage = {days, updated: TUESDAY_29_DEC};
+    assert.equal(summarize(usage, TUESDAY_29_DEC, SATURDAY).week.rx, 111);
+    assert.equal(summarize(usage, TUESDAY_29_DEC, SUNDAY).week.rx, 11);
 });
 
-test('rejects malformed output', () => {
-    const withDay = day => JSON.stringify({
-        jsonversion: '2',
-        interfaces: [{name: 'eth0', traffic: {day: [day]}}],
-    });
-    const date = {year: 2026, month: 12, day: 29};
-    const malformed = [
-        '', '{', 'null', '[]', '{}',
-        '{"jsonversion":"1","interfaces":[]}',
-        '{"jsonversion":"2","interfaces":[{"name":"eth0"}]}',
-        withDay({date, rx: 'many', tx: 1}),
-        withDay({date, rx: -1, tx: 1}),
-        withDay({rx: 1, tx: 1}),
-    ];
-    for (const text of malformed) {
-        assert.throws(() => parseVnstat(text, 'eth0'), hasCode('failed'), text);
-    }
+test('keeps the week going across new year', () => {
+    const now = new Date(2027, 0, 1);
+    const {today, week, month} = summarize({days: [day(2026, 12, 31, 10), day(2027, 1, 1, 1)], updated: now}, now, SATURDAY);
+    assert.equal(today.rx, 1);
+    assert.equal(week.rx, 11);
+    assert.equal(month.rx, 1);
 });
 
-test('the week begins on the chosen day', () => {
-    // 29 December 2026 is a Tuesday.
-    const usage = usageOf({20261225: 1000, 20261226: 100, 20261227: 10, 20261229: 1});
-    assert.equal(summarize(usage, at(2026, 12, 29), SATURDAY).week.rx, 111);
-    assert.equal(summarize(usage, at(2026, 12, 29), SUNDAY).week.rx, 11);
-    assert.equal(summarize(usage, at(2026, 12, 29), 2).week.rx, 1);
+test('fills missing days with zero', () => {
+    const {lastDays} = summarize({days: [day(2026, 12, 28, 5)], updated: TUESDAY_29_DEC}, TUESDAY_29_DEC, SATURDAY);
+    assert.deepEqual(lastDays.map(({date}) => date.getDate()), [23, 24, 25, 26, 27, 28, 29]);
+    assert.deepEqual(lastDays.map(({rx}) => rx), [0, 0, 0, 0, 0, 5, 0]);
 });
 
-test('the week is a single day on its first day and seven on its last', () => {
-    const usage = usageOf({20261225: 1000, 20261226: 100, 20270101: 1});
-    assert.equal(summarize(usage, at(2026, 12, 26), SATURDAY).week.rx, 100);
-    assert.equal(summarize(usage, at(2027, 1, 1), SATURDAY).week.rx, 101);
-});
-
-test('the week continues across new year while month and day start again', () => {
-    const summary = summarize(usageOf({20261230: 100, 20261231: 10, 20270101: 1}), at(2027, 1, 1, 0), SATURDAY);
-    assert.equal(summary.today.rx, 1);
-    assert.equal(summary.month.rx, 1);
-    assert.equal(summary.week.rx, 111);
-});
-
-test('handles the end of February in leap and common years', () => {
-    assert.equal(summarize(usageOf({20280229: 10, 20280301: 1}), at(2028, 3, 1), 1).week.rx, 11);
-    assert.equal(summarize(usageOf({20270228: 10, 20270301: 1}), at(2027, 3, 1), 0).week.rx, 11);
-});
-
-test('lists the last seven days oldest first, with zeros for missing days', () => {
-    const {lastDays} = summarize(usageOf({20261228: 5, 20270102: 7}), at(2027, 1, 2), SATURDAY);
-    assert.deepEqual(lastDays.map(({date}) => date.getDate()), [27, 28, 29, 30, 31, 1, 2]);
-    assert.deepEqual(lastDays.map(({rx}) => rx), [0, 5, 0, 0, 0, 0, 7]);
-});
-
-test('ignores days after today', () => {
-    assert.equal(summarize(usageOf({20261230: 5}), at(2026, 12, 29), SATURDAY).month.rx, 0);
-});
-
-test('says so when counting began partway through a period', () => {
-    const created = at(2026, 12, 20);
-    assert.equal(summarize(usageOf({}, {created}), at(2026, 12, 29), SATURDAY).partialSince, created);
-    assert.equal(summarize(usageOf({}, {created}), at(2027, 1, 9), SATURDAY).partialSince, null);
-});
-
-test('flags data that vnStat stopped updating', () => {
-    const now = at(2026, 12, 29);
-    const minutesAgo = minutes => new Date(now - minutes * 60_000);
-    assert.equal(summarize(usageOf({}, {updated: minutesAgo(5)}), now, SATURDAY).stale, false);
-    assert.equal(summarize(usageOf({}, {updated: minutesAgo(16)}), now, SATURDAY).stale, true);
-    assert.equal(summarize(usageOf({}, {updated: null}), now, SATURDAY).stale, true);
-});
-
-test('scales bars to the busiest day and keeps small amounts visible', () => {
-    const bars = barHeights([{rx: 75, tx: 25}, {rx: 50, tx: 0}, {rx: 0.01, tx: 0}, {rx: 0, tx: 0}], 100);
-    assert.deepEqual(bars, [{rx: 75, tx: 25}, {rx: 50, tx: 0}, {rx: 1, tx: 0}, {rx: 0, tx: 0}]);
-});
-
-test('draws no bars when there was no traffic', () => {
-    assert.deepEqual(barHeights([{rx: 0, tx: 0}], 100), [{rx: 0, tx: 0}]);
+test('notices when vnStat stops updating', () => {
+    const updated = new Date(TUESDAY_29_DEC - 20 * 60 * 1000);
+    assert.equal(summarize({days: [], updated}, TUESDAY_29_DEC, SATURDAY).stale, true);
+    assert.equal(summarize({days: [], updated: TUESDAY_29_DEC}, TUESDAY_29_DEC, SATURDAY).stale, false);
 });

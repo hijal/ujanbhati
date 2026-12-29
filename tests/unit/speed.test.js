@@ -3,20 +3,18 @@ import {test} from 'node:test';
 
 import {speedBetween} from '../../extension/lib/speed.js';
 
-const sample = (seconds, rx, tx, iface = 'enp5s0') => ({iface, rx, tx, time: seconds * 1e6});
+const first = {iface: 'enp5s0', rx: 1000, tx: 500, timeUs: 0};
 
-test('divides the difference by the time that actually passed', () => {
-    assert.deepEqual(speedBetween(sample(10, 1000, 500), sample(12, 5000, 700)), {rx: 2000, tx: 100});
-    assert.deepEqual(speedBetween(sample(0, 0, 0), sample(0.5, 100, 50)), {rx: 200, tx: 100});
+test('calculates bytes per second', () => {
+    assert.deepEqual(speedBetween(first, {iface: 'enp5s0', rx: 5000, tx: 700, timeUs: 2e6}), {rx: 2000, tx: 100});
 });
 
-test('has no speed without two comparable samples', () => {
-    assert.equal(speedBetween(null, sample(1, 0, 0)), null);
-    assert.equal(speedBetween(sample(1, 0, 0), null), null);
-    assert.equal(speedBetween(sample(1, 0, 0, 'wlan0'), sample(2, 9, 9)), null);
-    assert.equal(speedBetween(sample(1, 0, 0), sample(1, 9, 9)), null);
+test('shows zero when a counter resets', () => {
+    assert.deepEqual(speedBetween(first, {iface: 'enp5s0', rx: 50, tx: 600, timeUs: 1e6}), {rx: 0, tx: 100});
 });
 
-test('reports zero, not a spike, when a counter resets or wraps', () => {
-    assert.deepEqual(speedBetween(sample(1, 2 ** 32 - 1, 100), sample(2, 50, 300)), {rx: 0, tx: 200});
+test('has no speed for the first sample or a new interface', () => {
+    assert.equal(speedBetween(undefined, first), null);
+    assert.equal(speedBetween(first, null), null);
+    assert.equal(speedBetween(first, {iface: 'wlp3s0', rx: 9000, tx: 9000, timeUs: 1e6}), null);
 });

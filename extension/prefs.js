@@ -39,7 +39,6 @@ export default class UjanbhatiPreferences extends ExtensionPreferences {
     async _buildInterfaceRow(settings) {
         const saved = settings.get_string('interface');
         const names = (await listInterfaces()).filter(name => !isVirtual(name));
-        // Keep the saved choice even if that interface is unplugged.
         if (saved && !names.includes(saved)) {
             names.push(saved);
         }
