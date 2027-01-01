@@ -33,6 +33,8 @@ gnome-extensions enable ujanbhati@hijal
 
 - vnStat starts counting when you install it. Earlier usage cannot be recovered.
 - vnStat saves every 5 minutes, so the totals run slightly behind. The menu shows when they were last updated.
+- vnStat does not add new interfaces by itself, such as a USB modem or Wi-Fi adapter plugged in later. Add one with `sudo vnstat --add -i <interface>`.
+- With a VPN on, the speed and totals are those of the real network card under it.
 - All traffic on the interface is counted, including file transfers inside your home network.
 - 1 GB here is 1000 MB. The `vnstat` command shows GiB (1024 MiB), so its numbers look about 7% smaller for the same amount of data.
 

@@ -12,7 +12,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {formatSpeed} from './lib/format.js';
 import {speedBetween} from './lib/speed.js';
 import {detectInterface, readCounters, readUsage} from './lib/system.js';
-import {UsageError, summarize} from './lib/usage.js';
+import {UsageError, describeUpdate, summarize} from './lib/usage.js';
 import {UsageView} from './lib/usageView.js';
 
 function logUnlessCancelled(error) {
@@ -103,20 +103,32 @@ class UjanbhatiIndicator extends PanelMenu.Button {
         const request = ++this._ifaceRequest;
         const manual = this._settings.get_string('interface');
         if (manual) {
-            this._iface = manual;
-            this._updateSpeed();
+            this._setInterface(manual);
             return;
         }
 
         try {
             const iface = await detectInterface(this._cancellable);
             if (request === this._ifaceRequest) {
-                this._iface = iface;
-                this._updateSpeed();
+                this._setInterface(iface);
             }
         } catch (error) {
             logUnlessCancelled(error);
         }
+    }
+
+    // Sampling again for an unchanged interface would measure a few milliseconds and show a wrong speed.
+    _setInterface(iface) {
+        if (iface === this._iface) {
+            return;
+        }
+
+        this._iface = iface;
+        if (iface && iface !== this._settings.get_string('last-interface')) {
+            this._settings.set_string('last-interface', iface);
+        }
+        this._startTimer();
+        this._updateSpeed();
     }
 
     async _updateSpeed() {
@@ -126,7 +138,14 @@ class UjanbhatiIndicator extends PanelMenu.Button {
 
         this._updatingSpeed = true;
         try {
-            const sample = this._iface ? await readCounters(this._iface, this._cancellable) : null;
+            let iface, sample;
+            do {
+                iface = this._iface;
+                sample = iface ? await readCounters(iface, this._cancellable) : null;
+            } while (iface !== this._iface);
+            if (this._cancellable.is_cancelled()) {
+                return;
+            }
             this._showSpeed(speedBetween(this._sample, sample));
             this._sample = sample;
         } catch (error) {
@@ -150,7 +169,8 @@ class UjanbhatiIndicator extends PanelMenu.Button {
             }
         }
 
-        const iface = this._iface;
+        const online = Boolean(this._iface);
+        const iface = this._iface || this._settings.get_string('last-interface');
         if (!iface) {
             this._showNote('No network connection.');
             return;
@@ -158,6 +178,7 @@ class UjanbhatiIndicator extends PanelMenu.Button {
 
         try {
             const usage = await readUsage(iface, this._cancellable);
+            const present = await readCounters(iface, this._cancellable) !== null;
             if (request !== this._usageRequest) {
                 return;
             }
@@ -165,9 +186,7 @@ class UjanbhatiIndicator extends PanelMenu.Button {
             const summary = summarize(usage, new Date(), this._settings.get_int('week-start'));
             this._usageView.update(summary);
             this._usageView.show();
-            this._note.text = summary.stale
-                ? `vnStat has not updated since ${summary.updated.toLocaleString()}.\nStart it with:\nsudo systemctl enable --now vnstat`
-                : `${iface}, updated ${summary.updated.toLocaleTimeString(undefined, {timeStyle: 'short'})}`;
+            this._note.text = describeUpdate(summary, {iface, online, present});
         } catch (error) {
             if (error instanceof UsageError) {
                 if (request === this._usageRequest) {
@@ -189,6 +208,8 @@ class UjanbhatiIndicator extends PanelMenu.Button {
 
     destroy() {
         this._cancellable.cancel();
+        this._ifaceRequest++;
+        this._usageRequest++;
         this._stopTimer();
         super.destroy();
     }

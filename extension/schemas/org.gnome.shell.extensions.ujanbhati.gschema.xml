@@ -6,6 +6,11 @@
       <summary>Network interface</summary>
       <description>Interface to show. Empty means the one that carries the default route.</description>
     </key>
+    <key name="last-interface" type="s">
+      <default>""</default>
+      <summary>Last interface used</summary>
+      <description>Set by the extension, so usage can still be shown while offline.</description>
+    </key>
     <key name="week-start" type="i">
       <range min="0" max="6"/>
       <default>6</default>

@@ -4,7 +4,6 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {isVirtual} from './lib/interfaces.js';
 import {listInterfaces} from './lib/system.js';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -38,7 +37,7 @@ export default class UjanbhatiPreferences extends ExtensionPreferences {
 
     async _buildInterfaceRow(settings) {
         const saved = settings.get_string('interface');
-        const names = (await listInterfaces()).filter(name => !isVirtual(name));
+        const names = (await listInterfaces()).map(({name}) => name);
         if (saved && !names.includes(saved)) {
             names.push(saved);
         }

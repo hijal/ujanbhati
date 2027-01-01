@@ -1,7 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {chooseInterface, isVirtual} from './interfaces.js';
+import {chooseInterface, isPhysical, isUsable} from './interfaces.js';
 import {UsageError, errorFromOutput, parseVnstat} from './usage.js';
 
 const NET_DIR = '/sys/class/net';
@@ -18,34 +18,47 @@ async function readText(path, cancellable) {
     return new TextDecoder().decode(contents).trim();
 }
 
-export async function listInterfaces(cancellable = null) {
+// An interface removed while it is being read can fail with several different errors, not only NOT_FOUND.
+function isInterfaceGone(error) {
+    return error instanceof GLib.Error && !error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED);
+}
+
+async function listLinks(cancellable) {
     const files = await Gio.File.new_for_path(NET_DIR).enumerate_children_async(
-        'standard::name,standard::is-symlink', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, GLib.PRIORITY_DEFAULT, cancellable);
+        'standard::name,standard::is-symlink,standard::symlink-target',
+        Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, GLib.PRIORITY_DEFAULT, cancellable);
     try {
         const infos = await files.next_files_async(1000, GLib.PRIORITY_DEFAULT, cancellable);
-        return infos.filter(info => info.get_is_symlink()).map(info => info.get_name()).sort();
+        return infos
+            .filter(info => info.get_is_symlink())
+            .map(info => ({name: info.get_name(), physical: isPhysical(info.get_symlink_target())}))
+            .sort((a, b) => a.name < b.name ? -1 : 1);
     } finally {
         await files.close_async(GLib.PRIORITY_DEFAULT, null);
     }
 }
 
-export async function detectInterface(cancellable) {
-    const up = [];
-    for (const name of await listInterfaces(cancellable)) {
-        if (isVirtual(name)) {
-            continue;
-        }
+export async function listInterfaces(cancellable = null) {
+    const usable = [];
+    for (const {name, physical} of await listLinks(cancellable)) {
         try {
-            if (await readText(`${NET_DIR}/${name}/operstate`, cancellable) === 'up') {
-                up.push(name);
+            const uevent = await readText(`${NET_DIR}/${name}/uevent`, cancellable);
+            if (isUsable({name, physical, uevent})) {
+                const up = await readText(`${NET_DIR}/${name}/operstate`, cancellable) === 'up';
+                usable.push({name, physical, up});
             }
         } catch (error) {
-            if (!(error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))) {
+            if (!isInterfaceGone(error)) {
                 throw error;
             }
         }
     }
-    return chooseInterface(await readText('/proc/net/route', cancellable), up);
+    return usable;
+}
+
+export async function detectInterface(cancellable) {
+    const interfaces = await listInterfaces(cancellable);
+    return chooseInterface(await readText('/proc/net/route', cancellable), interfaces);
 }
 
 export async function readCounters(iface, cancellable) {
@@ -54,7 +67,7 @@ export async function readCounters(iface, cancellable) {
         const tx = await readText(`${NET_DIR}/${iface}/statistics/tx_bytes`, cancellable);
         return {iface, rx: Number(rx), tx: Number(tx), timeUs: GLib.get_monotonic_time()};
     } catch (error) {
-        if (error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) {
+        if (isInterfaceGone(error)) {
             return null;
         }
         throw error;
@@ -72,7 +85,7 @@ export async function readUsage(iface, cancellable) {
         Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE);
     const [output] = await process.communicate_utf8_async(null, cancellable);
     if (!process.get_successful()) {
-        throw errorFromOutput(output);
+        throw errorFromOutput(output, iface);
     }
-    return parseVnstat(output);
+    return parseVnstat(output, iface);
 }

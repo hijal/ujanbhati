@@ -2,7 +2,11 @@ const STALE_AFTER_MS = 15 * 60 * 1000;
 
 export class UsageError extends Error {}
 
-export function errorFromOutput(output) {
+function notTracked(iface) {
+    return new UsageError(`vnStat is not tracking ${iface} yet. Add it with:\nsudo vnstat --add -i ${iface}`);
+}
+
+export function errorFromOutput(output, iface) {
     if (/permission denied/i.test(output)) {
         return new UsageError('Could not read the vnStat database (permission denied).');
     }
@@ -10,15 +14,15 @@ export function errorFromOutput(output) {
         return new UsageError('vnStat is not running. Start it with:\nsudo systemctl enable --now vnstat');
     }
     if (/no interface matching/i.test(output)) {
-        return new UsageError('vnStat has no data for this connection yet.\nCheck again in a few minutes.');
+        return notTracked(iface);
     }
     return new Error(output);
 }
 
-export function parseVnstat(text) {
+export function parseVnstat(text, iface) {
     const entry = JSON.parse(text).interfaces?.[0];
     if (!entry) {
-        throw new UsageError('vnStat has no data for this connection yet.\nCheck again in a few minutes.');
+        throw notTracked(iface);
     }
 
     const {updated, traffic} = entry;
@@ -61,4 +65,18 @@ export function summarize({days, updated}, now, weekStart) {
         updated,
         stale: now - updated > STALE_AFTER_MS,
     };
+}
+
+// vnStat only saves a removed interface every 30 minutes or less often, so old data is normal when it is not present.
+export function describeUpdate({updated, stale}, {iface, online, present}) {
+    if (present && stale) {
+        return `vnStat has not updated since ${updated.toLocaleString()}.\nStart it with:\nsudo systemctl enable --now vnstat`;
+    }
+    if (online && present) {
+        return `${iface}, updated ${updated.toLocaleTimeString(undefined, {timeStyle: 'short'})}`;
+    }
+
+    const problem = online ? `${iface} is not connected.` : 'No network connection.';
+    const when = updated.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+    return `${problem}\n${iface}, updated ${when}`;
 }

@@ -1,8 +1,14 @@
-const VIRTUAL = /^(lo$|docker|br-|veth|virbr|vnet|lxc|lxdbr|podman|cni|tun|tap|wg|tailscale|zt|ppp)/;
+const IGNORED_NAMES = /^(lo$|docker|br-|veth|virbr|vnet|lxc|lxdbr|podman|cni|tun|tap|wg|tailscale|zt|ppp)/;
+const LAN_TYPES = /^DEVTYPE=(bridge|bond|vlan|macvlan)$/m;
 const DEFAULT_DESTINATION = '00000000';
 
-export function isVirtual(name) {
-    return VIRTUAL.test(name);
+export function isPhysical(sysfsTarget) {
+    return !sysfsTarget.includes('/devices/virtual/');
+}
+
+// VPN tunnels can have any name, so virtual interfaces only count when the kernel says they carry LAN traffic.
+export function isUsable({name, physical, uevent}) {
+    return !IGNORED_NAMES.test(name) && (physical || LAN_TYPES.test(uevent));
 }
 
 function defaultRoutes(routeTable) {
@@ -15,6 +21,9 @@ function defaultRoutes(routeTable) {
         .map(({name}) => name);
 }
 
-export function chooseInterface(routeTable, upInterfaces) {
-    return [...defaultRoutes(routeTable), ...upInterfaces].find(name => !isVirtual(name)) ?? null;
+export function chooseInterface(routeTable, usableInterfaces) {
+    const names = usableInterfaces.map(({name}) => name);
+    return defaultRoutes(routeTable).find(name => names.includes(name))
+        ?? usableInterfaces.find(({physical, up}) => physical && up)?.name
+        ?? null;
 }
