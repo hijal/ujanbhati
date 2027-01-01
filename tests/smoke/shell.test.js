@@ -1,70 +1,8 @@
 import assert from 'node:assert/strict';
-import {spawn, spawnSync} from 'node:child_process';
-import {openSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
-import {after, before, test} from 'node:test';
-import {setTimeout as sleep} from 'node:timers/promises';
+import {rmSync, writeFileSync} from 'node:fs';
+import {test} from 'node:test';
 
-const UUID = 'ujanbhati@hijal';
-const INDICATOR = `Main.panel.statusArea['${UUID}']`;
-const SETTINGS = `Main.extensionManager.lookup('${UUID}').stateObj.getSettings()`;
-
-const shellLog = join(process.env.TEST_ROOT, 'shell.log');
-const busLog = join(process.env.TEST_ROOT, 'bus.log');
-let shell;
-
-function runInShell(code) {
-    const {status, stdout, stderr} = spawnSync('busctl', ['--user', '--json=short', 'call',
-        'org.gnome.Shell', '/org/gnome/Shell', 'org.gnome.Shell', 'Eval', 's', code], {encoding: 'utf8'});
-    assert.equal(status, 0, stderr);
-
-    const [success, result] = JSON.parse(stdout).data;
-    assert.ok(success, result);
-    return result ? JSON.parse(result) : undefined;
-}
-
-async function waitFor(check, timeout = 8000) {
-    const deadline = Date.now() + timeout;
-    while (Date.now() < deadline) {
-        try {
-            return check();
-        } catch {
-            await sleep(200);
-        }
-    }
-    return check();
-}
-
-function speeds() {
-    return runInShell(`[${INDICATOR}._downLabel.text, ${INDICATOR}._upLabel.text]`);
-}
-
-function usage(period) {
-    return runInShell(`${INDICATOR}._usageView._cells.${period}.map(cell => cell.text)`);
-}
-
-function note() {
-    return runInShell(`${INDICATOR}._note.text`);
-}
-
-function openMenu() {
-    runInShell(`${INDICATOR}.menu.close(false); ${INDICATOR}.menu.open(false)`);
-}
-
-before(async () => {
-    const log = openSync(shellLog, 'w');
-    shell = spawn('gnome-shell', ['--headless', '--no-x11', '--virtual-monitor', '1280x800'], {
-        stdio: ['ignore', log, log],
-        env: {...process.env, DBUS_SYSTEM_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS},
-    });
-    await waitFor(() => assert.ok(runInShell(`${INDICATOR} != null`)), 30_000);
-});
-
-after(async () => {
-    const exited = new Promise(resolve => shell.once('exit', resolve));
-    shell.kill();
-    await exited;
-});
+import {INDICATOR, SETTINGS, UUID, assertCleanLog, note, openMenu, runInShell, sleep, speeds, usage, waitFor} from './shell.js';
 
 test('sits beside the system icons', () => {
     assert.ok(runInShell(`${INDICATOR}.container.get_next_sibling() === Main.panel.statusArea.quickSettings.container`));
@@ -113,9 +51,61 @@ test('uses the chosen interface', async () => {
     await waitFor(() => assert.match(speeds()[0], /B\/s$/));
 });
 
+test('says when the chosen interface is not connected', async () => {
+    runInShell(`${SETTINGS}.set_string('interface', 'missing0')`);
+    openMenu();
+    await waitFor(() => assert.match(note(), /^missing0 is not connected/));
+    assert.ok(runInShell(`${INDICATOR}._usageView.visible`));
+    runInShell(`${SETTINGS}.set_string('interface', '')`);
+});
+
+test('explains how to track an interface vnStat does not know', async () => {
+    runInShell(`${SETTINGS}.set_string('interface', 'untracked0')`);
+    openMenu();
+    await waitFor(() => assert.match(note(), /sudo vnstat --add -i untracked0/));
+    runInShell(`${SETTINGS}.set_string('interface', '')`);
+});
+
+test('does not take extra speed samples when the network changes', async () => {
+    runInShell(`${SETTINGS}.set_int('refresh-interval', 3)`);
+    await waitFor(() => assert.match(speeds()[0], /B\/s$/));
+    runInShell(`{
+        const indicator = ${INDICATOR};
+        const show = indicator._showSpeed;
+        globalThis.samples = 0;
+        indicator._showSpeed = speed => { globalThis.samples++; show.call(indicator, speed); };
+        for (let i = 0; i < 20; i++)
+            imports.gi.Gio.NetworkMonitor.get_default().emit('network-changed', true);
+    } null`);
+    await sleep(1000);
+    assert.equal(runInShell('globalThis.samples'), 0);
+    runInShell(`${SETTINGS}.set_int('refresh-interval', 1)`);
+    await waitFor(() => assert.ok(runInShell('globalThis.samples') >= 2));
+});
+
 test('opens the settings window', async () => {
     runInShell(`${INDICATOR}.menu.close(false); Main.extensionManager.openExtensionPrefs('${UUID}', '', {}); null`);
     await waitFor(() => assert.ok(runInShell("global.get_window_actors().some(actor => actor.meta_window.title === 'Ujanbhati')")));
+});
+
+test('turns off safely just after the counters are read', async () => {
+    runInShell(`{
+        const proto = imports.gi.Gio.File.prototype;
+        const load = proto.load_contents_async;
+        proto.load_contents_async = async function (...args) {
+            const result = await load.apply(this, args);
+            if (this.get_path().endsWith('tx_bytes')) {
+                proto.load_contents_async = load;
+                Main.extensionManager.disableExtension('${UUID}');
+            }
+            return result;
+        };
+    } null`);
+    await waitFor(() => assert.ok(runInShell(`${INDICATOR} == null`)));
+    await sleep(200);
+    runInShell(`Main.extensionManager.enableExtension('${UUID}')`);
+    await waitFor(() => assert.ok(runInShell(`${INDICATOR} != null`)));
+    assertCleanLog();
 });
 
 test('turns off and on without errors', async () => {
@@ -129,6 +119,5 @@ test('turns off and on without errors', async () => {
         await waitFor(() => assert.ok(runInShell(`${INDICATOR} != null`)));
     }
 
-    const log = readFileSync(shellLog, 'utf8') + readFileSync(busLog, 'utf8');
-    assert.doesNotMatch(log, /Ujanbhati:|ujanbhati@hijal.*\.js|Failed to open preferences|already disposed|Source ID \d+ was not found/);
+    assertCleanLog();
 });

@@ -6,6 +6,11 @@ if (existsSync(process.env.VNSTAT_STOPPED_FILE)) {
     process.exit(1);
 }
 
+if (process.argv.includes('untracked0')) {
+    console.log('Error: No interface matching "untracked0" found in database.');
+    process.exit(1);
+}
+
 const now = new Date();
 const day = [];
 for (let ago = 39; ago >= 0; ago--) {

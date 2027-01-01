@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-import {UsageError, errorFromOutput, parseVnstat, summarize} from '../../extension/lib/usage.js';
+import {UsageError, describeUpdate, errorFromOutput, parseVnstat, summarize} from '../../extension/lib/usage.js';
 
 const SUNDAY = 0;
 const SATURDAY = 6;
@@ -31,10 +31,10 @@ test('shows zero for a new vnStat database', () => {
 test('explains known vnStat errors', () => {
     assert.match(errorFromOutput(readFixture('error-no-database.txt')).message, /not running/);
     assert.match(errorFromOutput(readFixture('error-no-directory.txt')).message, /not running/);
-    assert.match(errorFromOutput(readFixture('error-unknown-interface.txt')).message, /no data/);
+    assert.match(errorFromOutput(readFixture('error-unknown-interface.txt'), 'nope0').message, /vnstat --add -i nope0/);
     assert.match(errorFromOutput('Error: Failed to open database: Permission denied').message, /permission denied/);
     assert.ok(!(errorFromOutput('something else') instanceof UsageError));
-    assert.throws(() => parseVnstat('{"interfaces":[]}'), UsageError);
+    assert.throws(() => parseVnstat('{"interfaces":[]}', 'usb0'), /vnstat --add -i usb0/);
 });
 
 test('starts the week on the chosen day', () => {
@@ -62,4 +62,20 @@ test('notices when vnStat stops updating', () => {
     const updated = new Date(TUESDAY_29_DEC - 20 * 60 * 1000);
     assert.equal(summarize({days: [], updated}, TUESDAY_29_DEC, SATURDAY).stale, true);
     assert.equal(summarize({days: [], updated: TUESDAY_29_DEC}, TUESDAY_29_DEC, SATURDAY).stale, false);
+});
+
+test('describes the last update', () => {
+    const fresh = {updated: TUESDAY_29_DEC, stale: false};
+    const stale = {updated: TUESDAY_29_DEC, stale: true};
+    const connected = {iface: 'usb0', online: true, present: true};
+    assert.match(describeUpdate(fresh, connected), /^usb0, updated 12:00/);
+    assert.match(describeUpdate(stale, connected), /systemctl enable --now vnstat/);
+    assert.match(describeUpdate(fresh, {...connected, online: false}), /^No network connection\.\nusb0, updated .*29/);
+});
+
+test('does not blame vnStat when the interface was removed', () => {
+    const stale = {updated: TUESDAY_29_DEC, stale: true};
+    const removed = {iface: 'usb0', online: true, present: false};
+    assert.match(describeUpdate(stale, removed), /^usb0 is not connected\.\nusb0, updated .*29/);
+    assert.match(describeUpdate(stale, {...removed, online: false}), /^No network connection\./);
 });
